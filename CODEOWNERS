@@ -11,3 +11,4 @@
 include-guards-checker/*	@Lewluu
 pr-commits-checker/*		@Lewluu
 copyright-license-check/*   @ioanachelaru
+/checkout/                  @gastmaier
