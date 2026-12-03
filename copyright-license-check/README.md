@@ -47,6 +47,16 @@ The default pattern matches any of these copyright styles:
 - `Copyright 2026 Analog Devices, Inc.`
 - `Copyright (c) 2026, Analog Devices, Inc.` (comma after the year)
 
+These are **not** matched by the default pattern (set `copyright-pattern` if you need them): `Copyright 2026(c) Analog Devices, Inc.` (`(c)` after the year), `Copyright Analog Devices, Inc.` (no year) and `(c) 2026 Analog Devices, Inc.` (no word "Copyright").
+
+### Header Position
+
+The notice does not have to be on the first line (a shebang or a leading banner is fine), but the two checks look in different places:
+
+- **Copyright**: searched in the **whole file**. Any line matching the copyright pattern counts, including one further down in the file, so keep notices in the header to avoid accidental matches.
+- **License** (`SPDX-License-Identifier:`): searched only in the first `license-header-lines` lines (default `30`). A license line further down is reported as a missing license.
+- **Per-file rules** (`rules:` in `.copyright-config.yml`): when a rule has `header-text`, the window is extended to the length of that text plus 30 lines. The `identifier` line must fall inside the same window.
+
 ## Usage
 
 | Event | `full-scan` | Behavior |
