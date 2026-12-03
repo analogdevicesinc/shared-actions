@@ -338,6 +338,16 @@ load_ignore_patterns
 # Patterns are compiled once and cached in COMPILED_REGEXES / COMPILED_NEGATED
 # so that is_ignored() never re-compiles.
 
+# Print $1 escaped for use in an ERE: regex metacharacters get a single
+# backslash, anything else is printed as is. (A bracket-expression test with
+# [\\.^$|()[]{}+] is not valid ERE and made [[ =~ ]] fail on every character.)
+regex_escape_char() {
+  case "$1" in
+    '\'|'.'|'^'|'$'|'|'|'('|')'|'['|']'|'{'|'}'|'+'|'*'|'?') printf '\\%s' "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 compile_ignore_pattern() {
   local pattern="$1"
   local anchored=false basename_only=false directory_only=false
@@ -353,11 +363,10 @@ compile_ignore_pattern() {
   while (( index < length )); do
     char="${pattern:index:1}"
 
-    if [[ "${char}" == '\\' ]] && (( index + 1 < length )); then
+    if [[ "${char}" == '\' ]] && (( index + 1 < length )); then
       index=$((index + 1)); char="${pattern:index:1}"
-      # Escape regex metacharacters
-      [[ "${char}" =~ [\\.\^\$\|\(\)\[\]\{\}\+\*\?] ]] && regex+='\\'
-      regex+="${char}"
+      # A backslash-escaped character is always literal
+      regex+="$(regex_escape_char "${char}")"
     elif [[ "${char}" == '*' ]]; then
       if [[ "${pattern:index:3}" == '**/' ]]; then
         regex+='(.*/)?'; index=$((index + 2))
@@ -369,8 +378,7 @@ compile_ignore_pattern() {
     elif [[ "${char}" == '?' ]]; then
       regex+='[^/]'
     else
-      [[ "${char}" =~ [\\.\^\$\|\(\)\[\]\{\}\+] ]] && regex+='\\'
-      regex+="${char}"
+      regex+="$(regex_escape_char "${char}")"
     fi
     index=$((index + 1))
   done
@@ -1063,7 +1071,7 @@ fi
 
 if (( TOTAL_ERRORS > 0 )); then
   echo ""
-  log_error "Found ${TOTAL_ERRORS} file(s) with copyright/license issues (${MISSING_COUNT} missing copyright, ${WRONG_YEARS_COUNT} wrong years, ${MISSING_LICENSE_COUNT} missing license, ${INVALID_LICENSE_COUNT} invalid license)."
+  log_error "Found ${TOTAL_ERRORS} copyright/license issue(s) (${MISSING_COUNT} missing copyright, ${WRONG_YEARS_COUNT} wrong years, ${MISSING_LICENSE_COUNT} missing license, ${INVALID_LICENSE_COUNT} invalid license)."
   [[ "${FAIL_ON_MISSING}" == "true" ]] && exit 1
 fi
 
