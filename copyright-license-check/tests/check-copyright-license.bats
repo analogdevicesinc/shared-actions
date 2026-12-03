@@ -1124,3 +1124,41 @@ puts hi"
   [[ "${status}" -eq 0 ]]
   [[ "$(get_output detected_license)" == "Apache-2.0" ]]
 }
+
+# ── Ignore pattern escaping ──────────────────────────────────────
+
+@test "ignore: '.' in a pattern is literal and no regex errors are printed" {
+  setup_test_repo
+  set_env
+  printf 'a.b.py\n' > .copyrightignore
+  add_file "a.b.py" "no header"
+  add_file "aXb.py" "no header"
+  run bash "${SCRIPT}"
+  [[ "${output}" != *"invalid regular expression"* ]]
+  [[ "$(get_output ignored_count)" == "1" ]]
+  [[ "$(get_output missing_count)" == "1" ]]
+  [[ "$(get_output missing_files)" != *"a.b.py"* ]]
+}
+
+@test "ignore: parentheses in a pattern are literal" {
+  setup_test_repo
+  set_env
+  printf 'f(1).py\n' > .copyrightignore
+  add_file "f(1).py" "no header"
+  add_file "f1.py" "no header"
+  run bash "${SCRIPT}"
+  [[ "${output}" != *"invalid regular expression"* ]]
+  [[ "$(get_output ignored_count)" == "1" ]]
+  [[ "$(get_output missing_count)" == "1" ]]
+}
+
+@test "ignore: backslash escapes a wildcard" {
+  setup_test_repo
+  set_env
+  printf '%s\n' '\*.c' > .copyrightignore
+  add_file "*.c" "no header"
+  add_file "a.c" "no header"
+  run bash "${SCRIPT}"
+  [[ "$(get_output ignored_count)" == "1" ]]
+  [[ "$(get_output missing_count)" == "1" ]]
+}
