@@ -811,7 +811,6 @@ validate_file_license() {
 
 # ── Scan files ───────────────────────────────────────────────────
 
-log_group "Scanning for copyright/license headers"
 echo "Copyright pattern: ${COPYRIGHT_PATTERN}"
 if [[ -n "${LICENSE_PATTERN}" ]]; then
   echo "License pattern:   ${LICENSE_PATTERN}"
@@ -907,8 +906,6 @@ if [[ -n "${COPYRIGHT_HOLDER}" ]]; then
   echo "Third-party copyright (review): ${THIRD_PARTY_COUNT}"
 fi
 echo "Ignored                       : ${IGNORED_COUNT}"
-
-log_endgroup
 
 # ── GitHub Actions outputs ───────────────────────────────────────
 
