@@ -17,7 +17,7 @@ inputs:
     description:
       Doxygen tool version
     required: false
-    default: 1.13.2
+    default: 1.18.0
   args:
     description:
       Doxygen build args
