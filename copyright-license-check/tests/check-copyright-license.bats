@@ -1189,3 +1189,29 @@ puts hi"
   /usr/bin/grep -q "Report truncated" "${REPO}/report.md"
   /usr/bin/grep -q "</details>" "${REPO}/report.md"
 }
+
+@test "report file: ends with a link to the workflow run when run info is available" {
+  setup_test_repo
+  set_env
+  export INPUT_REPORT_FILE="${REPO}/report.md"
+  export GITHUB_SERVER_URL="https://github.com"
+  export GITHUB_REPOSITORY="org/repo"
+  export GITHUB_RUN_ID="123"
+  export GITHUB_RUN_ATTEMPT="2"
+  add_file "a.py" "print('no header')"
+  run bash "${SCRIPT}"
+  [[ "${status}" -eq 1 ]]
+  /usr/bin/grep -q "(https://github.com/org/repo/actions/runs/123/attempts/2)" "${REPO}/report.md"
+  # The job summary itself has no link
+  ! /usr/bin/grep -q "actions/runs" "${GITHUB_STEP_SUMMARY}" || true
+}
+
+@test "report file: no link without run info" {
+  setup_test_repo
+  set_env
+  export INPUT_REPORT_FILE="${REPO}/report.md"
+  unset GITHUB_RUN_ID GITHUB_REPOSITORY
+  add_file "a.py" "print('no header')"
+  run bash "${SCRIPT}"
+  ! /usr/bin/grep -q "job summary" "${REPO}/report.md"
+}
