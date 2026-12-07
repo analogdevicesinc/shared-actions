@@ -33,6 +33,11 @@ SCAN_PATH="${INPUT_SCAN_PATH:-.}"
 SCAN_PATH="${SCAN_PATH#./}"
 FAIL_ON_MISSING="${INPUT_FAIL_ON_MISSING:-true}"
 SUMMARY_OUTPUT="${INPUT_SUMMARY_OUTPUT:-true}"
+# When set, the Markdown report is also written to this file (empty when the
+# check passes) so a later step can post it as a pull request comment.
+REPORT_FILE="${INPUT_REPORT_FILE:-}"
+# Stay below the 65536-character limit of a GitHub comment.
+REPORT_MAX_CHARS=60000
 IGNORE_FILE="${INPUT_IGNORE_FILE:-.copyrightignore}"
 FULL_SCAN="${INPUT_FULL_SCAN:-false}"
 CHANGED_FILES="${CHANGED_FILES:-}"
@@ -969,7 +974,26 @@ summary_details_table() {
   echo ""
 }
 
-if [[ "${SUMMARY_OUTPUT}" == "true" ]]; then
+# Remove a report left over from an earlier run so a stale one is never posted.
+[[ -n "${REPORT_FILE}" ]] && : > "${REPORT_FILE}"
+
+# Copy the report, cut at a line boundary below REPORT_MAX_CHARS.
+write_comment_report() {
+  local src="$1" dest="$2"
+  awk -v max="${REPORT_MAX_CHARS}" '
+    total + length($0) + 1 > max { cut = 1; exit }
+    { print; total += length($0) + 1 }
+    END {
+      if (cut) {
+        print "</details>"
+        print ""
+        print "> Report truncated. See the job summary of the workflow run for the full list."
+      }
+    }' "${src}" > "${dest}"
+}
+
+if [[ "${SUMMARY_OUTPUT}" == "true" || -n "${REPORT_FILE}" ]]; then
+  REPORT_TMP="$(mktemp)"
   {
     echo "## Copyright & License Check Results"
     echo ""
@@ -1024,7 +1048,16 @@ if [[ "${SUMMARY_OUTPUT}" == "true" ]]; then
     if (( TOTAL_ERRORS == 0 )); then
       echo "> All scanned source files contain valid copyright/license headers."
     fi
-  } >> "${GITHUB_STEP_SUMMARY}"
+  } > "${REPORT_TMP}"
+
+  [[ "${SUMMARY_OUTPUT}" == "true" ]] && cat "${REPORT_TMP}" >> "${GITHUB_STEP_SUMMARY}"
+
+  # Only a failing check produces a comment. An empty file removes a comment
+  # posted by an earlier run once the issues are fixed.
+  if [[ -n "${REPORT_FILE}" ]] && (( TOTAL_ERRORS > 0 )); then
+    write_comment_report "${REPORT_TMP}" "${REPORT_FILE}"
+  fi
+  rm -f "${REPORT_TMP}"
 fi
 
 # ── Final verdict ────────────────────────────────────────────────

@@ -185,6 +185,8 @@ A file can carry several copyright lines. With `copyright-holder` set, all of th
 | `head-sha` | Head commit of the range, used with `base-sha` | `HEAD` |
 | `ignore-trivial-changes` | On pull requests, skip files that only have a pure rename, a mode change, or whitespace/blank-line changes | `false` |
 | `copyright-config` | Path to YAML config file defining project-license and allowed-licenses | `.copyright-config.yml` |
+| `pr-comment` | On `pull_request` events, post the results as one PR comment that is updated on each run and removed when the check passes. Needs `pull-requests: write` | `false` |
+| `github-token` | Token used to post the PR comment | `github.token` |
 
 ## Outputs
 
@@ -204,6 +206,32 @@ A file can carry several copyright lines. With `copyright-holder` set, all of th
 | `ignored-files-list` | Newline-separated list of ignored files |
 | `detected-license` | SPDX identifier auto-detected from the repo LICENSE file (empty if not detected) |
 | `passed` | `true` if all scanned files have valid copyright/license headers |
+
+## Pull Request Comment
+
+Set `pr-comment: true` to post the results on the pull request, next to the job summary:
+
+```yaml
+permissions:
+  contents: read
+  pull-requests: write   # required to post the comment
+
+steps:
+  - uses: actions/checkout@v4
+    with:
+      fetch-depth: 0
+  - uses: analogdevicesinc/shared-actions/copyright-license-check@main
+    with:
+      pr-comment: true
+```
+
+- The comment has the same content as the job summary and is posted through the [`pr-comment`](../pr-comment/README.md) action.
+- There is a single comment per pull request. It is edited on every run, so pushes do not add new comments.
+- It is posted only when the check finds issues. Once they are fixed, the next run removes it.
+- Nothing is posted outside `pull_request` events, or when the scan is skipped.
+- Reports longer than the GitHub comment limit are cut at a line boundary and point to the job summary.
+- On pull requests from forks the token is read-only. The comment is skipped with a warning and the check result is not affected. The job summary is still written.
+- A failure to post never fails the check.
 
 ## Repo License Auto-Detection
 
