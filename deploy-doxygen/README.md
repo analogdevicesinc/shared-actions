@@ -12,7 +12,7 @@ A folder containing documentation under root repository path.
 |-------|----------|---------|-------------|
 | `work_dir` | no | `.` | ${{ github.workspace }} |
 | `docs_dir` | yes | `-` | Path to documentation directory |
-| `version` | no | `1.13.2` | Doxygen tool version |
+| `version` | no | `1.18.0` | Doxygen tool version |
 | `args` | no | `-` | Extra arguments for doxygen build |
 | `publish` | no | `true` | Condition to publish the docs to github pages or not  |
 
@@ -35,6 +35,6 @@ A folder containing documentation under root repository path.
     work_dir: ${{ github.workspace }}
     docs_dir: ${{ github.workspace }}/doc
     args: evalkit-doc
-    version: 1.8.15
+    version: 1.18.0
     publish: ${{ github.event_name == 'pull_request' && 'false' || github.event_name == 'push' && 'true' }}
 ```

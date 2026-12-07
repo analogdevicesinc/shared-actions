@@ -30,7 +30,7 @@ jobs:
           work_dir: ${{ github.workspace }}/deploy-doxygen/tests
           docs_dir: ${{ github.workspace }}/deploy-doxygen/tests/doc
           args: evalkit-doc
-          version: '1.13.2'
+          version: '1.18.0'
           publish: false
       - name: Upload artifact
         uses: actions/upload-artifact@v7
