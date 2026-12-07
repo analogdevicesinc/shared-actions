@@ -128,6 +128,19 @@ inputs:
       See README for format. Leave empty to use defaults.
     required: false
     default: '.copyright-config.yml'
+  pr-comment:
+    description: >-
+      On pull_request events, post the results as a single pull request comment
+      that is updated on every run and removed once the check passes. The
+      calling workflow needs `pull-requests: write`. On fork pull requests the
+      token is read-only, so the comment is skipped with a warning.
+    type: boolean
+    required: false
+    default: false
+  github-token:
+    description: 'Token used to post the pull request comment. Needs `pull-requests: write`.'
+    required: false
+    default: ${{ github.token }}
 
 outputs:
   total-files-scanned:
@@ -219,6 +232,14 @@ runs:
         INPUT_COPYRIGHT_HOLDER: ${{ inputs.copyright-holder }}
         INPUT_ALLOW_EARLIER_START_YEAR: ${{ inputs.allow-earlier-start-year }}
         INPUT_CHECK_START_YEAR: ${{ inputs.check-start-year }}
+        INPUT_REPORT_FILE: ${{ inputs.pr-comment == 'true' && github.event_name == 'pull_request' && format('{0}/copyright-license-check-report.md', runner.temp) || '' }}
         CHANGED_FILES: ${{ steps.changed-files.outputs.files }}
       run: |
         bash "${GITHUB_ACTION_PATH}/scripts/check-copyright-license.sh"
+    - name: Post results as PR comment
+      if: always() && inputs.pr-comment == 'true' && github.event_name == 'pull_request' && steps.resolve-mode.outputs.mode != 'skip'
+      uses: analogdevicesinc/shared-actions/pr-comment@main
+      with:
+        marker: copyright-license-check
+        body-file: ${{ runner.temp }}/copyright-license-check-report.md
+        token: ${{ inputs.github-token }}

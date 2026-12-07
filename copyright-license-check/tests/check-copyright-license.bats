@@ -1124,3 +1124,68 @@ puts hi"
   [[ "${status}" -eq 0 ]]
   [[ "$(get_output detected_license)" == "Apache-2.0" ]]
 }
+
+# ── PR comment report ────────────────────────────────────────────
+
+@test "report file: written with the results when the check fails" {
+  setup_test_repo
+  set_env
+  export INPUT_REPORT_FILE="${REPO}/report.md"
+  add_file "a.py" "print('no header')"
+  run bash "${SCRIPT}"
+  [[ "${status}" -eq 1 ]]
+  [[ -s "${REPO}/report.md" ]]
+  /usr/bin/grep -q "Copyright & License Check Results" "${REPO}/report.md"
+  /usr/bin/grep -q "a.py" "${REPO}/report.md"
+}
+
+@test "report file: written even when summary-output is false, summary stays empty" {
+  setup_test_repo
+  set_env
+  export INPUT_REPORT_FILE="${REPO}/report.md"
+  export INPUT_SUMMARY_OUTPUT=false
+  add_file "a.py" "print('no header')"
+  run bash "${SCRIPT}"
+  [[ -s "${REPO}/report.md" ]]
+  [[ ! -s "${GITHUB_STEP_SUMMARY}" ]]
+}
+
+@test "report file: empty and old content removed when the check passes" {
+  setup_test_repo
+  set_env
+  export INPUT_REPORT_FILE="${REPO}/report.md"
+  echo "stale report" > "${REPO}/report.md"
+  add_file "a.py" "# Copyright (c) $(date +%Y) Analog Devices, Inc.
+# SPDX-License-Identifier: Apache-2.0"
+  run bash "${SCRIPT}"
+  [[ "${status}" -eq 0 ]]
+  [[ -f "${REPO}/report.md" ]]
+  [[ ! -s "${REPO}/report.md" ]]
+}
+
+@test "report file: not created when INPUT_REPORT_FILE is unset" {
+  setup_test_repo
+  set_env
+  unset INPUT_REPORT_FILE
+  add_file "a.py" "print('no header')"
+  run bash "${SCRIPT}"
+  [[ "${status}" -eq 1 ]]
+  [[ ! -e "${REPO}/report.md" ]]
+}
+
+@test "report file: truncated at a line boundary with a pointer to the job summary" {
+  setup_test_repo
+  set_env
+  export INPUT_REPORT_FILE="${REPO}/report.md"
+  for i in $(seq 1 60); do
+    printf 'print(1)\n' > "file_with_a_rather_long_name_to_fill_the_report_${i}.py"
+  done
+  git add -A && git commit -q -m files
+  # Shrink the limit through the script's own variable
+  sed 's/^REPORT_MAX_CHARS=.*/REPORT_MAX_CHARS=1200/' "${SCRIPT}" > "${REPO}/limited.sh"
+  run bash "${REPO}/limited.sh"
+  [[ "${status}" -eq 1 ]]
+  [[ "$(wc -c < "${REPO}/report.md")" -lt 1500 ]]
+  /usr/bin/grep -q "Report truncated" "${REPO}/report.md"
+  /usr/bin/grep -q "</details>" "${REPO}/report.md"
+}
