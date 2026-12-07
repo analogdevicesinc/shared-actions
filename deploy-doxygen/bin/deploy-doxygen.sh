@@ -35,6 +35,9 @@ echo "Documentation was generated successfully!"
 
 cd ${WORK_DIR}
 
+HTML_DIR=$(mktemp -d)
+cp -R ${DOCS_DIR}/build/doxygen_doc/html/. ${HTML_DIR}
+
 MAIN_COMMIT=$(git rev-parse --short HEAD)
 
 echo "Running Github docs update on commit '$MAIN_COMMIT'"
@@ -44,9 +47,10 @@ git config --global user.name "CSE-CI"
 git fetch --depth 1 origin +refs/heads/gh-pages:gh-pages
 git checkout --force gh-pages
 
-rm -rf ${DEPS_DIR}
-cp -R ${DOCS_DIR}/build/doxygen_doc/html/* ${WORK_DIR}
-rm -rf ${DOCS_DIR}
+git rm -rfq --ignore-unmatch .
+git clean -ffdxq
+cp -R ${HTML_DIR}/. ${WORK_DIR}
+touch .nojekyll
 
 git add --all .
 
