@@ -977,19 +977,21 @@ summary_details_table() {
 # Remove a report left over from an earlier run so a stale one is never posted.
 [[ -n "${REPORT_FILE}" ]] && : > "${REPORT_FILE}"
 
-# Copy the report, cut at a line boundary below REPORT_MAX_CHARS.
+# Copy the report, cut at a line boundary below REPORT_MAX_CHARS, and end it
+# with a link to the workflow run, where the job summary has the full report.
 write_comment_report() {
-  local src="$1" dest="$2"
-  awk -v max="${REPORT_MAX_CHARS}" '
+  local src="$1" dest="$2" run_url=""
+  if [[ -n "${GITHUB_RUN_ID:-}" && -n "${GITHUB_REPOSITORY:-}" ]]; then
+    run_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+    [[ -n "${GITHUB_RUN_ATTEMPT:-}" ]] && run_url+="/attempts/${GITHUB_RUN_ATTEMPT}"
+  fi
+  awk -v max="$(( REPORT_MAX_CHARS - 500 ))" '
     total + length($0) + 1 > max { cut = 1; exit }
     { print; total += length($0) + 1 }
-    END {
-      if (cut) {
-        print "</details>"
-        print ""
-        print "> Report truncated. See the job summary of the workflow run for the full list."
-      }
-    }' "${src}" > "${dest}"
+    END { if (cut) { print "</details>"; print ""; print "> Report truncated." } }' "${src}" > "${dest}"
+  if [[ -n "${run_url}" ]]; then
+    printf '\n---\n[View the full report in the job summary](%s)\n' "${run_url}" >> "${dest}"
+  fi
 }
 
 if [[ "${SUMMARY_OUTPUT}" == "true" || -n "${REPORT_FILE}" ]]; then

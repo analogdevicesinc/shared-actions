@@ -229,7 +229,7 @@ steps:
 - There is a single comment per pull request. It is edited on every run, so pushes do not add new comments.
 - It is posted only when the check finds issues. Once they are fixed, the next run removes it.
 - Nothing is posted outside `pull_request` events, or when the scan is skipped.
-- Reports longer than the GitHub comment limit are cut at a line boundary and point to the job summary.
+- The comment ends with a link to the workflow run, where the job summary has the full report. Reports longer than the GitHub comment limit are cut at a line boundary.
 - On pull requests from forks the token is read-only. The comment is skipped with a warning and the check result is not affected. The job summary is still written.
 - A failure to post never fails the check.
 
