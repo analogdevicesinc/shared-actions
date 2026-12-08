@@ -50,7 +50,7 @@ jobs:
                 if [[ $tag =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
                   tags+="$action_name-v$tag "
                 else
-                  echo "Error: Invalid version format $tag in $file. Refer https://github.com/adi-innersource/shared-actions/blob/main/docs/versioning.md for details."
+                  echo "Error: Invalid version format $tag in $file. Refer https://github.com/analogdevicesinc/shared-actions/blob/main/docs/versioning.md for details."
                   exit 1
                 fi
               elif [[ $file =~ VERSION\.ini$ ]]; then
@@ -68,7 +68,7 @@ jobs:
                       fi
                       tags+="$action_name-v$t "
                     else
-                      echo "Error: Invalid version format $t in $file. Refer https://github.com/adi-innersource/shared-actions/blob/main/docs/versioning.md for details."
+                      echo "Error: Invalid version format $t in $file. Refer https://github.com/analogdevicesinc/shared-actions/blob/main/docs/versioning.md for details."
                       exit 1
                     fi
                   done
