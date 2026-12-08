@@ -196,7 +196,7 @@ load_copyright_config() {
     return
   fi
 
-  log_group "Loading config: ${COPYRIGHT_CONFIG_FILE}"
+  echo "Loading config: ${COPYRIGHT_CONFIG_FILE}"
 
   local in_allowed_list=false in_rules=false
   while IFS= read -r line || [[ -n "${line}" ]]; do
@@ -260,7 +260,6 @@ load_copyright_config() {
   done
 
   echo "Loaded config: project-license='${CONFIG_PROJECT_LICENSE}', ${#CONFIG_ALLOWED_LICENSES[@]} allowed license(s), ${#RULE_MATCH[@]} rule(s)."
-  log_endgroup
 }
 
 load_copyright_config
@@ -321,7 +320,7 @@ load_ignore_patterns() {
     return
   fi
 
-  log_group "Loading ignore file: ${IGNORE_FILE}"
+  echo "Loading ignore file: ${IGNORE_FILE}"
   while IFS= read -r line || [[ -n "${line}" ]]; do
     line="$(trim "${line}")"
     [[ -z "${line}" || "${line}" == \#* ]] && continue
@@ -329,7 +328,6 @@ load_ignore_patterns() {
     echo "  Ignore pattern: ${line}"
   done < "${IGNORE_FILE}"
   echo "Loaded ${#IGNORE_PATTERNS[@]} ignore pattern(s)."
-  log_endgroup
 }
 
 load_ignore_patterns
