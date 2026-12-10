@@ -128,6 +128,14 @@ inputs:
       See README for format. Leave empty to use defaults.
     required: false
     default: '.copyright-config.yml'
+  warn-on:
+    description: >-
+      Comma-separated list of findings reported as warnings (⚠️) instead of
+      errors (❌). Warnings appear in the report but do not fail the action.
+      Valid values: missing-copyright, wrong-years, missing-license,
+      invalid-license. Leave empty to treat every finding as an error.
+    required: false
+    default: ''
   pr-comment:
     description: >-
       On pull_request events, post the results as a single pull request comment
@@ -182,8 +190,11 @@ outputs:
   detected-license:
     description: 'SPDX identifier auto-detected from the repo LICENSE file (empty if not detected)'
     value: ${{ steps.scan.outputs.detected_license }}
+  warning-count:
+    description: 'Number of findings reported as warnings because of warn-on'
+    value: ${{ steps.scan.outputs.warning_count }}
   passed:
-    description: "'true' if all scanned files have valid copyright/license headers"
+    description: "'true' if no finding is an error (warnings do not fail the check)"
     value: ${{ steps.scan.outputs.passed }}
 
 runs:
@@ -232,6 +243,7 @@ runs:
         INPUT_COPYRIGHT_HOLDER: ${{ inputs.copyright-holder }}
         INPUT_ALLOW_EARLIER_START_YEAR: ${{ inputs.allow-earlier-start-year }}
         INPUT_CHECK_START_YEAR: ${{ inputs.check-start-year }}
+        INPUT_WARN_ON: ${{ inputs.warn-on }}
         INPUT_REPORT_FILE: ${{ inputs.pr-comment == 'true' && github.event_name == 'pull_request' && format('{0}/copyright-license-check-report.md', runner.temp) || '' }}
         CHANGED_FILES: ${{ steps.changed-files.outputs.files }}
       run: |

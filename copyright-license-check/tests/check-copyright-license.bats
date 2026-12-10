@@ -374,6 +374,53 @@ print('hello')"
   [[ "$(get_output passed)" == "false" ]]
 }
 
+@test "warn-on: invalid license is a warning, not a failure" {
+  setup_test_repo
+  set_env
+  export INPUT_VALID_LICENSES="Apache-2.0"
+  export INPUT_WARN_ON="invalid-license"
+  export INPUT_SUMMARY_OUTPUT=true
+  export GITHUB_STEP_SUMMARY="${REPO}/summary.md"
+  add_file "src/main.py" "# Copyright (c) $(date +%Y) Analog Devices, Inc.
+# SPDX-License-Identifier: GPL-3.0-only
+
+print('hello')"
+
+  run bash "${SCRIPT}"
+  [[ "${status}" -eq 0 ]]
+  [[ "$(get_output invalid_license_count)" == "1" ]]
+  [[ "$(get_output warning_count)" == "1" ]]
+  [[ "$(get_output passed)" == "true" ]]
+  /usr/bin/grep -q "⚠️" "${REPO}/summary.md"
+  ! /usr/bin/grep -q "❌" "${REPO}/summary.md"
+}
+
+@test "warn-on: other findings still fail and show ❌" {
+  setup_test_repo
+  set_env
+  export INPUT_VALID_LICENSES="Apache-2.0"
+  export INPUT_WARN_ON="invalid-license"
+  export INPUT_SUMMARY_OUTPUT=true
+  export GITHUB_STEP_SUMMARY="${REPO}/summary.md"
+  add_file "a.py" "print('no header')"
+
+  run bash "${SCRIPT}"
+  [[ "${status}" -eq 1 ]]
+  [[ "$(get_output warning_count)" == "0" ]]
+  /usr/bin/grep -q "❌" "${REPO}/summary.md"
+}
+
+@test "warn-on: unknown category is rejected" {
+  setup_test_repo
+  set_env
+  export INPUT_WARN_ON="bogus"
+  add_file "a.py" "print('x')"
+
+  run bash "${SCRIPT}"
+  [[ "${status}" -eq 1 ]]
+  [[ "${output}" == *"Invalid warn-on category 'bogus'"* ]]
+}
+
 @test "accepts LicenseRef-* custom identifiers" {
   setup_test_repo
   set_env
@@ -928,8 +975,8 @@ print('vendored')" "2018"
   [[ "${status}" -eq 0 ]]
   row="$(grep 'src/main.py' "${REPO}/github_summary.md" | head -1)"
   [[ "${row}" == *"Corp One.<br>"*"Corp Two."* ]]
-  # exactly two cells: "| file | issue |"
-  [[ "$(printf '%s' "${row}" | tr -cd '|' | wc -c)" -eq 3 ]]
+  # exactly three cells: "| status | file | issue |"
+  [[ "$(printf '%s' "${row}" | tr -cd '|' | wc -c)" -eq 4 ]]
 }
 
 # ── License rules (config `rules:`) ──────────────────────────────
