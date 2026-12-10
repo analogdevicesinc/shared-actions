@@ -1,6 +1,6 @@
 #!/bin/env python3
 
-# Copyright 2026 Analog Devices, Inc.
+# Copyright (c) 2026 Analog Devices, Inc.
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -86,8 +86,10 @@ def check_include_guards(ignoredFiles: list):
                     fail_cause = ""
                     fail_status = ""
                     bcomment_start = False      # block comment start marker
+                    pragma_once = False
 
                     for i,line in enumerate(lines):
+
                         # Check if it's the start of a block comment
                         if line.startswith("/*") and not bcomment_start:
                             bcomment_start = True
@@ -95,9 +97,17 @@ def check_include_guards(ignoredFiles: list):
                             if str(line[len(line) - 3:]).rstrip() == "*/":
                                 bcomment_start = False
                             continue
+
                         # Check if the file starts with an oneline comments
                         if i == 0 and line.startswith("//"):
                             continue
+
+                        # Check if the file contains pragma once instead of include guards
+                        if line.startswith("#pragma once") and not ifndef_main:
+                            core.info(f"File {header} starting with pragma once!")
+                            pragma_once = True
+                            break
+
                         # Check if it's the start of include guards, otherwise count it
                         if line.startswith("#ifndef"):
                             if not ifndef_main:
@@ -118,16 +128,19 @@ def check_include_guards(ignoredFiles: list):
                             else:
                                 if_extra += 1
                             continue
+
                         # Iterate #ifdef in if extra as well
                         if line.startswith("#ifdef") or line.startswith("#if"):
                             if_extra += 1
                             continue
+
                         # Check if another line of code starts instead of include guards
                         if line.strip() and not ifndef_main:
                             fail_cause = "Include guards not found"
                             fail_status = ":x:"
                             RETURN_ERR = True
                             break
+
                         # Check if the endline could mark end of include guards
                         if i == len(lines) - 1:
                             if (line.startswith("#endif") and if_extra > endif_extra) or not line.startswith("#endif"):
@@ -139,6 +152,7 @@ def check_include_guards(ignoredFiles: list):
                                 endif_main = True
                         elif line.startswith("#endif"):
                             endif_extra += 1
+
                         # In case there are extra endifs it means the start of include guards ended prematurely
                         if endif_extra > if_extra:
                             fail_cause = "Include guards finished prematurely"
@@ -147,7 +161,7 @@ def check_include_guards(ignoredFiles: list):
                             break
 
                 # Append finding in case include not found or naming convention not followed
-                if False in [ifndef_main, define_main, endif_main] or fail_cause != "":
+                if (False in [ifndef_main, define_main, endif_main] or fail_cause != "") and not pragma_once:
                     core.info(f"Include guards convention not followed in: {header}")
                     finding_dict = {}
                     finding_dict["file"] = f"{fail_status} {header}"
