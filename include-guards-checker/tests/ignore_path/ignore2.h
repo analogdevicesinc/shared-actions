@@ -2,8 +2,9 @@
  *   @file   another_file2.h
  *   @brief  Header file of another_file2.
  *   @author Cristian Pop (cristian.pop@analog.com)
+ *			 Lewluu (iuliuantoniu@gmail.com)
 ********************************************************************************
- * Copyright 2021(c) Analog Devices, Inc.
+ * Copyright (c) 2026 Analog Devices, Inc.
  *
  * SPDX-License-Identifier: BSD-3-Clause
 *******************************************************************************/

@@ -2,6 +2,7 @@
  *   @file   app_clock.h
  *   @brief  Application clocks initialization.
  *   @author DBogdan (dragos.bogdan@analog.com)
+ *           Lewluu (iuliuantoniu@gmail.com)
 ********************************************************************************
  * Copyright 2020(c) Analog Devices, Inc.
  *
