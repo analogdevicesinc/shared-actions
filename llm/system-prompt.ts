@@ -20,8 +20,6 @@ function buildSystemPrompt(cwd: string): string {
 
   const enable_goal = process.env.enable_goal;
 
-  const github_token_set = !!process.env.GITHUB_TOKEN;
-
   let instructions_preamble = "";
   let instructions_output = "";
   let api_calls = "";
@@ -53,10 +51,8 @@ the files IS part of the goal, not a follow-up. If you are stopping for any othe
 (context limits, an open question, more turns needed), call report_goal_status with
 done=false and a concrete nextSteps so the run can resume correctly.\n`;
 
-  if (github_token_set)
-    api_calls += `- GITHUB_TOKEN, use for GitHub REST API.\n`;
-  if (api_calls)
-    api_calls = `# API Calls\n\nThe following API keys are set in the environment:\n${api_calls}`
+  const proxy_hosts = (process.env.proxy_hosts ?? "").split(" ").filter(Boolean);
+  api_calls = `# API Calls\n\nAPI calls are proxied and require no tokens, use the following:\n${proxy_hosts.map((h) => `- ${h} -> ${h}.localhost:8080\n`).join("")}\nGit uses "insteadOf" rules in the env.\n`;
 
   if (comment_file && server_url && repository && run_id)
     instructions_output += `For the comment, consider the template (run id, url, repository are already filled, the current run id **is** ${run_id}), don't use emojis, be concise, and focus on the issues:
