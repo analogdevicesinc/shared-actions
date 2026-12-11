@@ -134,7 +134,7 @@ runs:
       if: ${{ env.LLM_AGENT_RUN == 'true' }}
       run: |
         # Setup pi
-        npm install @earendil-works/pi-coding-agent@1.5.2
+        npm install @earendil-works/pi-coding-agent@1.9.0
 
         mkdir -p ~/.pi/agent/extensions
 
