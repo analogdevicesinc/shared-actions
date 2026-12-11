@@ -41,6 +41,10 @@ inputs:
   api-key:
     description: 'LLM API Key'
     required: false
+  secrets:
+    description: "Proxied hosts"
+    required: false
+    default: ""
 
 outputs:
   pr:
@@ -134,7 +138,13 @@ runs:
       if: ${{ env.LLM_AGENT_RUN == 'true' }}
       run: |
         # Setup pi
+
         npm install @earendil-works/pi-coding-agent@1.9.0
+        command -v caddy || {
+          curl -fsSLo "$RUNNER_TEMP/caddy.tar.gz" https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_amd64.tar.gz
+          echo "5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb  $RUNNER_TEMP/caddy.tar.gz" | sha256sum -c
+          sudo tar -xzf "$RUNNER_TEMP/caddy.tar.gz" -C /usr/local/bin caddy
+        }
 
         mkdir -p ~/.pi/agent/extensions
 
@@ -148,7 +158,7 @@ runs:
         {
             "providers": {
                 "portkey-bedrock": {
-                    "baseUrl": "https://api.portkey.ai",
+                    "baseUrl": "http://api.portkey.ai.localhost:8080",
                     "api": "anthropic-messages",
                     "apiKey": "$PORTKEY_API_KEY",
                     "headers": {
@@ -207,13 +217,47 @@ runs:
       env:
         PORTKEY_API_KEY: ${{ inputs.api-key }}
         GITHUB_TOKEN: ${{ inputs.gh-token }}
+        SECRETS: ${{ inputs.secrets }}
       run: |
         # Run pi
         provider="portkey-bedrock"
 
         python3 "$GITHUB_ACTION_PATH/fmt_args.py" "${{ inputs.prompt-file }}" > "$formatted_prompt_file"
 
+        cp "$GITHUB_ACTION_PATH/Caddyfile" "$RUNNER_TEMP/Caddyfile"
+        mapfile -t proxy < <(awk -v q="'" -v f="$RUNNER_TEMP/Caddyfile" '!/^[[:space:]]*(#|$)/ {
+          printf "\nhttp://%s.localhost:8080 {\n\tbind 127.0.0.1\n\treverse_proxy https://%s {\n\t\theader_up Host %s\n", $1, $1, $1 >> f
+          for (i = 2; i < split($0, h, q); i += 2) printf "\t\theader_up %s\n", h[i] >> f
+          print "\t}\n}" >> f
+          match($0, /:"[^"]*"/)
+          print $1, substr($2, 1, index($2, ":") - 1) "=" substr($0, RSTART + 2, RLENGTH - 3)
+        }' <<< "$SECRETS")
+        (export GITHUB_BASIC=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0) "${proxy[@]#* }"
+          exec caddy run --config "$RUNNER_TEMP/Caddyfile") &> /dev/null &
+        trap "kill $!" EXIT
+        url=$(git -C "${{ inputs.checkout-path }}" remote get-url origin 2> /dev/null) &&
+          git -C "${{ inputs.checkout-path }}" remote set-url origin "$(sed -E 's|//[^/]*@|//|' <<< "$url")" || :
+        runner=$(dirname "$(dirname "$(readlink -f /proc/$PPID/exe)")")
+        export agent_ro="$HOME $RUNNER_TOOL_CACHE $runner $(readlink -f "$runner/externals")"
+        export agent_rw="$GITHUB_WORKSPACE $HOME/.pi"
+        export agent_mask="$runner/.runner $runner/.credentials $runner/.credentials_rsaparams /var/run/docker.sock"
+        export proxy_hosts="api.github.com ${proxy[*]%% *}"
+        { printf '127.0.0.1 localhost api.portkey.ai.localhost github.com.localhost'
+          printf ' %s.localhost' $proxy_hosts; echo; } > "$RUNNER_TEMP/llm-hosts"
+        unset GITHUB_TOKEN SECRETS
+        export PORTKEY_API_KEY=local-proxy GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0=https://github.com/ \
+          GIT_CONFIG_KEY_0=url.http://github.com.localhost:8080/.insteadOf
+
+        [[ "${{ runner.environment }}" != github-hosted ]] ||
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0
+
         ret=0
+        unshare --map-current-user --keep-caps --mount --propagation unchanged --pid --fork --kill-child \
+          bash -c 'for p in $agent_ro; do [[ ! -e $p ]] || mount --rbind -o ro "$p" "$p" || exit; done
+            for p in $agent_rw; do mount --bind "$p" "$p" && mount -o remount,bind,rw "$p" || exit; done
+            for p in $agent_mask; do [[ ! -e $p ]] || mount --bind /dev/null "$p" || exit; done
+            mount -t tmpfs -o ro tmpfs /proc && mount --bind "$RUNNER_TEMP/llm-hosts" /etc/hosts &&
+            mount -t tmpfs -o ro tmpfs "$RUNNER_TEMP" && exec setpriv --inh-caps=-all --ambient-caps=-all --bounding-set=-all "$@"' _ \
         python3 "$GITHUB_ACTION_PATH/rpc_runner.py" \
           --pi ./node_modules/.bin/pi \
           --provider "$provider" --model "${{ inputs.model }}" \

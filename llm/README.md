@@ -34,3 +34,30 @@ if_base_ref="*adsp*" remote=org/repo@skills skill="adsp"
 the default branch is cloned.
 Conditions match environment variables, such as `base_ref` set by checkout.
 Without conditions (default `'*'`), the skill is always loaded.
+
+Secrets
+-------
+
+The agent runs inside a namespace with api running through a Caddy proxy,
+for example, `github.com.localhost` maps to `github.com` with injected token.
+
+You can pass more api secrets with `inputs.secrets`, one per line:
+
+```
+<hostname> <env> ['<header_up>', ...]
+```
+
+Example:
+
+```
+- uses: analogdevicesinc/shared-actions/llm@main
+  with:
+    prompt-file: ${{ env.prompt_file }}
+    api-key: ${{ secrets.PORTKEY_API_KEY }}
+    secrets: |
+      my.service.com MY_API_KEY:"${{ secrets.MY_API_KEY }}" ['Authorization "Bearer {env.MY_API_KEY}"']
+```
+
+Then the agent uses `my.service.com.localhost` without a token.
+`inputs.gh-token` and `inputs.api-key` also sets the proxy accordingly.
+See [Caddy header_up](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#headers).
