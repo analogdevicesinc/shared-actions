@@ -220,7 +220,6 @@ runs:
           --session "$session_file" \
           --prompt-file "$formatted_prompt_file" \
           --max-nudges 6 --max-seconds 7200 || ret=$?
-        ret=$?
         set -e
 
         echo "pi_ret=$ret" >> "$GITHUB_ENV"
