@@ -237,6 +237,10 @@ runs:
         trap "kill $!" EXIT
         url=$(git -C "${{ inputs.checkout-path }}" remote get-url origin 2> /dev/null) &&
           git -C "${{ inputs.checkout-path }}" remote set-url origin "$(sed -E 's|//[^/]*@|//|' <<< "$url")" || :
+        runner=$(dirname "$(dirname "$(readlink -f /proc/$PPID/exe)")")
+        export agent_ro="$HOME $RUNNER_TOOL_CACHE $runner $(readlink -f "$runner/externals")"
+        export agent_rw="$GITHUB_WORKSPACE $HOME/.pi"
+        export agent_mask="$runner/.runner $runner/.credentials $runner/.credentials_rsaparams /var/run/docker.sock"
         export proxy_hosts="api.github.com ${proxy[*]%% *}"
         { printf '127.0.0.1 localhost api.portkey.ai.localhost github.com.localhost'
           printf ' %s.localhost' $proxy_hosts; echo; } > "$RUNNER_TEMP/llm-hosts"
@@ -249,8 +253,10 @@ runs:
 
         ret=0
         unshare --map-current-user --keep-caps --mount --propagation unchanged --pid --fork --kill-child \
-          bash -c 'mount -t tmpfs -o ro tmpfs /proc && mount --bind "$RUNNER_TEMP/llm-hosts" /etc/hosts &&
-            { [[ ! -S /var/run/docker.sock ]] || mount --bind /dev/null /var/run/docker.sock; } &&
+          bash -c 'for p in $agent_ro; do [[ ! -e $p ]] || mount --rbind -o ro "$p" "$p" || exit; done
+            for p in $agent_rw; do mount --bind "$p" "$p" && mount -o remount,bind,rw "$p" || exit; done
+            for p in $agent_mask; do [[ ! -e $p ]] || mount --bind /dev/null "$p" || exit; done
+            mount -t tmpfs -o ro tmpfs /proc && mount --bind "$RUNNER_TEMP/llm-hosts" /etc/hosts &&
             mount -t tmpfs -o ro tmpfs "$RUNNER_TEMP" && exec setpriv --inh-caps=-all --ambient-caps=-all --bounding-set=-all "$@"' _ \
         python3 "$GITHUB_ACTION_PATH/rpc_runner.py" \
           --pi ./node_modules/.bin/pi \
