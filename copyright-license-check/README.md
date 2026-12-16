@@ -172,6 +172,7 @@ A file can carry several copyright lines. With `copyright-holder` set, all of th
 | `exclude-dirs` | Comma-separated list of additional directories to exclude | `''` |
 | `ignore-file` | Path to ignore patterns file (like `.gitignore`) | `.copyrightignore` |
 | `fail-on-missing` | Fail the action if files have copyright/license issues | `true` |
+| `warn-on` | Findings reported as warnings (⚠️) instead of errors (❌): `missing-copyright`, `wrong-years`, `missing-license`, `invalid-license`. Warnings do not fail the action | `''` |
 | `summary-output` | Whether to output a GitHub Actions job summary | `true` |
 | `full-scan` | Scan all files. When `false`, only scan changed files in PR | `false` |
 | `copyright-pattern` | Regex to match the copyright line | `Copyright\s*(?:©\|\(c\)\|)\s*(\d{4})\s*(?:[-,]\s*(\d{4}))?,?\s+.+` |

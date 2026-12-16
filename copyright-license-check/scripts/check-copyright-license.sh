@@ -45,6 +45,27 @@ COPYRIGHT_HOLDER="${INPUT_COPYRIGHT_HOLDER:-}"
 ALLOW_EARLIER_START_YEAR="${INPUT_ALLOW_EARLIER_START_YEAR:-false}"
 CHECK_START_YEAR="${INPUT_CHECK_START_YEAR:-true}"
 
+# Categories reported as warnings (⚠️) instead of errors (❌). A warning is
+# listed in the report but does not count towards the failure.
+WARN_CATEGORIES=(missing-copyright wrong-years missing-license invalid-license)
+declare -A WARN_ON=()
+if [[ -n "${INPUT_WARN_ON:-}" ]]; then
+  IFS=',' read -ra RAW_WARN <<< "${INPUT_WARN_ON}"
+  for _cat in "${RAW_WARN[@]}"; do
+    _cat="$(trim "${_cat}")"
+    [[ -z "${_cat}" ]] && continue
+    if [[ ! " ${WARN_CATEGORIES[*]} " == *" ${_cat} "* ]]; then
+      log_error "Invalid warn-on category '${_cat}'. Valid: ${WARN_CATEGORIES[*]// /, }."
+      exit 1
+    fi
+    WARN_ON["${_cat}"]=1
+  done
+  unset _cat
+fi
+
+# Status icon of a category: ⚠️ when it is in warn-on, ❌ otherwise.
+category_icon() { [[ -n "${WARN_ON[$1]:-}" ]] && printf '⚠️' || printf '❌'; }
+
 # Parse valid-licenses from action input
 VALID_LICENSES=()
 if [[ -n "${INPUT_VALID_LICENSES:-}" ]]; then
@@ -854,7 +875,7 @@ for file in "${SOURCE_FILES[@]+"${SOURCE_FILES[@]}"}"; do
   case ${copyright_result} in
     1) MISSING_FILES+=("${file}")
        log_warn "Missing copyright header: ${file}"
-       file_has_error=true ;;
+       [[ -z "${WARN_ON[missing-copyright]:-}" ]] && file_has_error=true ;;
     0|2)
        # Copyright exists -- check if it's from expected holder
        holder_result=0
@@ -867,7 +888,7 @@ for file in "${SOURCE_FILES[@]+"${SOURCE_FILES[@]}"}"; do
          # Expected holder with wrong years -- error
          WRONG_YEAR_DETAILS+=("${file} → ${VALIDATION_DETAIL}")
          log_warn "Wrong copyright years: ${file} (${VALIDATION_DETAIL})"
-         file_has_error=true
+         [[ -z "${WARN_ON[wrong-years]:-}" ]] && file_has_error=true
        fi
        ;;
   esac
@@ -881,10 +902,10 @@ for file in "${SOURCE_FILES[@]+"${SOURCE_FILES[@]}"}"; do
     case ${license_result} in
       1) MISSING_LICENSE_FILES+=("${file}")
          log_warn "Missing license identifier: ${file}"
-         file_has_error=true ;;
+         [[ -z "${WARN_ON[missing-license]:-}" ]] && file_has_error=true ;;
       2) INVALID_LICENSE_DETAILS+=("${file} → ${LICENSE_VALIDATION_DETAIL}")
          log_warn "Invalid license: ${file} (${LICENSE_VALIDATION_DETAIL})"
-         file_has_error=true ;;
+         [[ -z "${WARN_ON[invalid-license]:-}" ]] && file_has_error=true ;;
     esac
   fi
 
@@ -898,7 +919,22 @@ WRONG_YEARS_COUNT="${#WRONG_YEAR_DETAILS[@]}"
 MISSING_LICENSE_COUNT="${#MISSING_LICENSE_FILES[@]}"
 INVALID_LICENSE_COUNT="${#INVALID_LICENSE_DETAILS[@]}"
 THIRD_PARTY_COUNT="${#THIRD_PARTY_DETAILS[@]}"
-TOTAL_ERRORS=$(( MISSING_COUNT + WRONG_YEARS_COUNT + MISSING_LICENSE_COUNT + INVALID_LICENSE_COUNT ))
+
+# Split the findings into errors (fail the check) and warnings (warn-on).
+TOTAL_ERRORS=0
+TOTAL_WARNINGS=0
+for _entry in "missing-copyright:${MISSING_COUNT}" "wrong-years:${WRONG_YEARS_COUNT}" \
+              "missing-license:${MISSING_LICENSE_COUNT}" "invalid-license:${INVALID_LICENSE_COUNT}"; do
+  if [[ -n "${WARN_ON[${_entry%%:*}]:-}" ]]; then
+    TOTAL_WARNINGS=$(( TOTAL_WARNINGS + ${_entry##*:} ))
+  else
+    TOTAL_ERRORS=$(( TOTAL_ERRORS + ${_entry##*:} ))
+  fi
+done
+unset _entry
+
+# "<icon> " when a count is non-zero, for the report rows.
+count_icon() { (( $2 > 0 )) && printf '%s ' "$(category_icon "$1")" || true; }
 
 echo ""
 echo "Passed                        : ${PASSED_FILES}"
@@ -932,6 +968,7 @@ write_multiline() {
   echo "ignored_count=${IGNORED_COUNT}"
   echo "third_party_count=${THIRD_PARTY_COUNT}"
   echo "detected_license=${DETECTED_LICENSE}"
+  echo "warning_count=${TOTAL_WARNINGS}"
   echo "passed=$([ "${TOTAL_ERRORS}" -eq 0 ] && echo true || echo false)"
   write_multiline missing_files          "${MISSING_FILES[@]+"${MISSING_FILES[@]}"}"
   write_multiline wrong_years_files      "${WRONG_YEAR_DETAILS[@]+"${WRONG_YEAR_DETAILS[@]}"}"
@@ -944,10 +981,10 @@ write_multiline() {
 # ── Job Summary ──────────────────────────────────────────────────
 
 summary_details_list() {
-  local title="$1"; shift
+  local title="$1" icon="${2:+$2 }"; shift 2
   (( $# == 0 )) && return
   echo "<details>"
-  echo "<summary>${title} ($#)</summary>"
+  echo "<summary>${icon}${title} ($#)</summary>"
   echo ""
   echo '```'
   printf '%s\n' "$@"
@@ -957,20 +994,21 @@ summary_details_list() {
   echo ""
 }
 
+# $2 is the status icon of every row (❌ or ⚠️).
 summary_details_table() {
-  local title="$1"; shift
+  local title="$1" icon="$2"; shift 2
   (( $# == 0 )) && return
   echo "<details>"
-  echo "<summary>${title} ($#)</summary>"
+  echo "<summary>${icon} ${title} ($#)</summary>"
   echo ""
-  echo "| File | Issue |"
-  echo "|------|-------|"
+  echo "| Status | File | Issue |"
+  echo "|:------:|------|-------|"
   local issue
   for detail in "$@"; do
     issue="${detail#*→ }"
     # A "|" would start a new table column; show joined values on separate lines.
     issue="${issue// | /<br>}"
-    echo "| \`${detail%% →*}\` | ${issue} |"
+    echo "| ${icon} | \`${detail%% →*}\` | ${issue} |"
   done
   echo ""
   echo "</details>"
@@ -1015,51 +1053,53 @@ if [[ "${SUMMARY_OUTPUT}" == "true" || -n "${REPORT_FILE}" ]]; then
     echo "| Total files scanned | **${TOTAL_SCANNED}** |"
     echo "| Ignored (via \`${IGNORE_FILE}\`) | **${IGNORED_COUNT}** |"
     echo "| Files passed | **${PASSED_FILES}** |"
-    echo "| Missing copyright header | **${MISSING_COUNT}** |"
-    echo "| Wrong copyright years | **${WRONG_YEARS_COUNT}** |"
+    echo "| $(count_icon missing-copyright "${MISSING_COUNT}")Missing copyright header | **${MISSING_COUNT}** |"
+    echo "| $(count_icon wrong-years "${WRONG_YEARS_COUNT}")Wrong copyright years | **${WRONG_YEARS_COUNT}** |"
     if [[ "${LICENSE_CHECK_ENABLED}" == true ]]; then
-      echo "| Missing license identifier | **${MISSING_LICENSE_COUNT}** |"
-      echo "| Invalid license | **${INVALID_LICENSE_COUNT}** |"
+      echo "| $(count_icon missing-license "${MISSING_LICENSE_COUNT}")Missing license identifier | **${MISSING_LICENSE_COUNT}** |"
+      echo "| $(count_icon invalid-license "${INVALID_LICENSE_COUNT}")Invalid license | **${INVALID_LICENSE_COUNT}** |"
     fi
     if [[ -n "${COPYRIGHT_HOLDER}" ]]; then
-      echo "| Third-party copyright (review) | **${THIRD_PARTY_COUNT}** |"
+      echo "| $( (( THIRD_PARTY_COUNT > 0 )) && printf '⚠️ ')Third-party copyright (review) | **${THIRD_PARTY_COUNT}** |"
     fi
     echo ""
 
     if (( MISSING_COUNT > 0 )); then
-      summary_details_list "Files missing copyright header" "${MISSING_FILES[@]}"
+      summary_details_list "Files missing copyright header" "$(category_icon missing-copyright)" "${MISSING_FILES[@]}"
     fi
 
     if (( WRONG_YEARS_COUNT > 0 )); then
-      summary_details_table "Files with wrong copyright years" "${WRONG_YEAR_DETAILS[@]}"
+      summary_details_table "Files with wrong copyright years" "$(category_icon wrong-years)" "${WRONG_YEAR_DETAILS[@]}"
     fi
 
     if [[ "${LICENSE_CHECK_ENABLED}" == true ]]; then
       if (( MISSING_LICENSE_COUNT > 0 )); then
-        summary_details_list "Files missing license identifier" "${MISSING_LICENSE_FILES[@]}"
+        summary_details_list "Files missing license identifier" "$(category_icon missing-license)" "${MISSING_LICENSE_FILES[@]}"
       fi
 
       if (( INVALID_LICENSE_COUNT > 0 )); then
-        summary_details_table "Files with invalid license" "${INVALID_LICENSE_DETAILS[@]}"
+        summary_details_table "Files with invalid license" "$(category_icon invalid-license)" "${INVALID_LICENSE_DETAILS[@]}"
       fi
     fi
 
     if (( THIRD_PARTY_COUNT > 0 )); then
-      summary_details_table "Files with third-party copyright (review needed)" "${THIRD_PARTY_DETAILS[@]}"
+      summary_details_table "Files with third-party copyright (review needed)" "⚠️" "${THIRD_PARTY_DETAILS[@]}"
     fi
 
-    summary_details_list "Ignored files" "${IGNORED_FILES[@]+"${IGNORED_FILES[@]}"}"
+    summary_details_list "Ignored files" "" "${IGNORED_FILES[@]+"${IGNORED_FILES[@]}"}"
 
-    if (( TOTAL_ERRORS == 0 )); then
+    if (( TOTAL_ERRORS == 0 && TOTAL_WARNINGS == 0 )); then
       echo "> All scanned source files contain valid copyright/license headers."
+    elif (( TOTAL_ERRORS == 0 )); then
+      echo "> ⚠️ Check passed with ${TOTAL_WARNINGS} warning(s)."
     fi
   } > "${REPORT_TMP}"
 
   [[ "${SUMMARY_OUTPUT}" == "true" ]] && cat "${REPORT_TMP}" >> "${GITHUB_STEP_SUMMARY}"
 
-  # Only a failing check produces a comment. An empty file removes a comment
-  # posted by an earlier run once the issues are fixed.
-  if [[ -n "${REPORT_FILE}" ]] && (( TOTAL_ERRORS > 0 )); then
+  # Only a check with errors or warnings produces a comment. An empty file
+  # removes a comment posted by an earlier run once the issues are fixed.
+  if [[ -n "${REPORT_FILE}" ]] && (( TOTAL_ERRORS + TOTAL_WARNINGS > 0 )); then
     write_comment_report "${REPORT_TMP}" "${REPORT_FILE}"
   fi
   rm -f "${REPORT_TMP}"
@@ -1071,6 +1111,10 @@ if (( TOTAL_ERRORS > 0 )); then
   echo ""
   log_error "Found ${TOTAL_ERRORS} copyright/license issue(s) (${MISSING_COUNT} missing copyright, ${WRONG_YEARS_COUNT} wrong years, ${MISSING_LICENSE_COUNT} missing license, ${INVALID_LICENSE_COUNT} invalid license)."
   [[ "${FAIL_ON_MISSING}" == "true" ]] && exit 1
+fi
+if (( TOTAL_WARNINGS > 0 )); then
+  echo ""
+  log_warn "Found ${TOTAL_WARNINGS} copyright/license warning(s) (warn-on: ${INPUT_WARN_ON})."
 fi
 
 echo ""
