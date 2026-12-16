@@ -134,7 +134,7 @@ runs:
       if: ${{ env.LLM_AGENT_RUN == 'true' }}
       run: |
         # Setup pi
-        npm install @earendil-works/pi-coding-agent@1.5.2
+        npm install @earendil-works/pi-coding-agent@1.9.0
 
         mkdir -p ~/.pi/agent/extensions
 
@@ -220,7 +220,6 @@ runs:
           --session "$session_file" \
           --prompt-file "$formatted_prompt_file" \
           --max-nudges 6 --max-seconds 7200 || ret=$?
-        ret=$?
         set -e
 
         echo "pi_ret=$ret" >> "$GITHUB_ENV"
