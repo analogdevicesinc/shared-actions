@@ -108,7 +108,7 @@ runs:
       if: ${{ env.LLM_AGENT_RUN == 'true' }}
       run: |
         # Ensure node
-        if ! which node ; then
+        if ! command -v node; then
           if [[ -d "/home/runner/externals/node24/bin" ]]; then
             echo "/home/runner/externals/node24/bin" >> "$GITHUB_PATH"
           elif [[ -d "/home/runner/externals/node20/bin" ]]; then
