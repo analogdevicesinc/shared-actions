@@ -57,9 +57,9 @@ runs:
       shell: bash
       run: |
         # Sanity
-        which zip || { "::error:: 'zip' is required"; exit 1;}
-        which tar || { "::error:: 'tar' is required"; exit 1;}
-        which git-lfs || { "::error:: 'git-lfs' is required"; exit 1;}
+        command -v zip || { echo "::error:: 'zip' is required"; exit 1; }
+        command -v tar || { echo "::error:: 'tar' is required"; exit 1; }
+        command -v git-lfs || { echo "::error:: 'git-lfs' is required"; exit 1; }
 
     - name: Acquire deploy lock
       id: lock
