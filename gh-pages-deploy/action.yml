@@ -5,9 +5,6 @@ inputs:
   gh-token:
     description: "GitHub Token"
     default: ${{ github.token }}
-  new_tag:
-    description: "If is a new tag"
-    default: false
   path:
     description: "Path to host docs"
     default: "."
@@ -24,7 +21,7 @@ inputs:
 # behaviour:
 # on push:
 #  * adds doc to root ./
-#  * if is a new tag, add to ./<tag> as well
+#  * if tag is set, add to ./<tag> as well
 # on pull_request:
 #  * adds to ./pull/<id>
 #
@@ -66,7 +63,7 @@ runs:
 
         if [[ "${{ github.event_name }}" == "pull_request" ]]; then
           echo "doc_tag_path=${base_path}/pull/${{ github.event.number }}" >> "$GITHUB_OUTPUT"
-        elif [[ "${{ inputs.new_tag }}" == "true" ]] && [[ -n "${{ inputs.tag }}" ]]; then
+        elif [[ -n "${{ inputs.tag }}" ]]; then
           echo "doc_tag_path=${base_path}/${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
         fi
         echo "doc_path=${base_path}" >> "$GITHUB_OUTPUT"

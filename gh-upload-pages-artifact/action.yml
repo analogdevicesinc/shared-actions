@@ -6,9 +6,6 @@ inputs:
   path:
     description: "Built documentation path"
     default: "."
-  new_tag:
-    description: "If is a new tag"
-    default: false
   tag:
     description: "Tag value"
     default: ""
@@ -50,7 +47,7 @@ runs:
 
         if [[ "${{ github.event_name }}" == "pull_request" ]]; then
           echo "doc_tag_path=pull/${{ github.event.number }}" >> "$GITHUB_OUTPUT"
-        elif [[ "${{ inputs.new_tag }}" == "true" ]] && [[ -n "${{ inputs.tag }}" ]]; then
+        elif [[ -n "${{ inputs.tag }}" ]]; then
           echo "doc_tag_path=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
         fi
         echo "doc_path=${base_path}" >> "$GITHUB_OUTPUT"
@@ -157,7 +154,7 @@ runs:
           rm -rf "$site/$doc_tag_path"
           mkdir -p "$site/$doc_tag_path"
           cp -af "$doc_path/." "$site/$doc_tag_path/"
-        elif [[ "${{ inputs.new_tag }}" == "true" && -n "${{ inputs.tag }}" ]]; then
+        elif [[ -n "${{ inputs.tag }}" ]]; then
           pushd "$site"
           roots=$(find . -mindepth 2 -type f -name objects.inv -exec dirname {} \; | cut -d/ -f2 | sort -u)
           for entry in * .[^.]* ..?*; do
@@ -288,7 +285,6 @@ runs:
           echo '</urlset>'
         } > "$site/sitemap.xml"
 
-
     - name: Generate rss
       if: ${{ steps.lock.outputs.acquired == 'true' }}
       shell: bash
@@ -340,7 +336,7 @@ runs:
 
         if [[ "${{ github.event_name }}" == "pull_request" ]]; then
           echo "LAST_DEPLOY=\"./$doc_tag_path\"" > "$site/context.txt"
-        elif [[ "${{ inputs.new_tag }}" == "true" && -n "${{ inputs.tag }}" ]]; then
+        elif [[ -n "${{ inputs.tag }}" ]]; then
           echo "LAST_DEPLOY=\". ./$doc_tag_path\"" > "$site/context.txt"
         else
           echo 'LAST_DEPLOY="."' > "$site/context.txt"
