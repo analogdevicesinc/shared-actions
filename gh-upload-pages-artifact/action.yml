@@ -391,7 +391,7 @@ runs:
         git worktree prune || :
 
     - name: Release deploy lock
-      if: ${{ steps.lock.outputs.acquired == 'true' }}
+      if: ${{ always() && steps.lock.outputs.acquired == 'true' }}
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
