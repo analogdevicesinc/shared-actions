@@ -102,6 +102,12 @@ runs:
         done
         echo "acquired=true" >> "$GITHUB_OUTPUT"
 
+    - uses: analogdevicesinc/doctools/blank@action
+      if: ${{ steps.lock.outputs.acquired == 'true' && inputs.archive == 'true' }}
+      with:
+        path: ${{ runner.temp }}/gh-pages-archive
+        gh-token: ${{ inputs.token }}
+
     - name: Download github-pages artifact
       id: download
       if: ${{ steps.lock.outputs.acquired == 'true' }}
@@ -118,15 +124,16 @@ runs:
         fi
         _site_old="$_site.old"
         mkdir -p "$_site_old"
-        _worktree=$(mktemp -d -t gh-pages-archive.XXX)
+        _worktree="${{ runner.temp }}/gh-pages-archive"
         {
           echo "site=$_site"
           echo "site_old=$_site_old"
           echo "worktree=$_worktree"
         } >> "$GITHUB_OUTPUT"
+        cd "$_worktree"
+        git lfs install --local
         git fetch origin gh-pages-archive && {
-          git worktree add "$_worktree" origin/gh-pages-archive
-          cd "$_worktree"
+          git checkout FETCH_HEAD
           git lfs pull --include="github-pages.zip"
           if [[ -f github-pages.zip ]]; then
             unzip -o github-pages.zip artifact.tar
@@ -134,8 +141,7 @@ runs:
             cp -f "$_site/sitemap.xml" "$_site/sitemap.sha" "$_site_old/" 2>/dev/null || :
             rm -f artifact.tar
           fi
-          cd -
-        } || git worktree add --orphan -b gh-pages-archive "$_worktree"
+        } || git checkout --orphan gh-pages-archive
 
     - name: Merge built docs into site
       if: ${{ steps.lock.outputs.acquired == 'true' }}
@@ -363,7 +369,6 @@ runs:
         tar -cf "$worktree/artifact.tar" -C "$site" .
 
         pushd "$worktree"
-        git lfs install --local
         printf 'github-pages.zip filter=lfs diff=lfs merge=lfs -text\n' > .gitattributes
         git add .gitattributes
         rm -f github-pages.zip
@@ -386,8 +391,7 @@ runs:
         popd
         cp "$worktree/github-pages.zip" github-pages
 
-        git worktree remove "$worktree" --force || :
-        git worktree prune || :
+        rm -rf "$worktree"
 
     - name: Release deploy lock
       if: ${{ always() && steps.lock.outputs.acquired == 'true' }}
