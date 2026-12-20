@@ -207,6 +207,37 @@ runs:
           echo '</urlset>'
         } > sitemap.xml
 
+    - name: Generate rss
+      if: ${{ steps.check.outputs.run == 'true' }}
+      shell: bash
+      run: |
+        # Generate rss
+        [[ "${{ runner.debug }}" == "1" ]] && set -x
+        baseurl="https://$(echo ${{ github.repository }} | sed 's#/#.github.io/#')"
+
+        tags=$(find . -mindepth 2 -name objects.inv -printf '%h\n' | cut -c 3-)
+
+        {
+          echo "<?xml version='1.0' encoding='utf-8'?>"
+          echo '<rss version="2.0"><channel>'
+          printf '<title>%s</title><link>%s/</link><description>Recently updated pages</description>\n' \
+            "${{ github.repository }}" "$baseurl"
+          n=0
+          while IFS='|' read -r loc modified; do
+            for r in $tags; do [[ "$loc" == "$r/"* ]] && continue 2; done
+            ((n++ < 50)) || break
+            file=$loc
+            [[ -z "$file" || "$file" == */ ]] && file="${file}index.html"
+            title=$(sed -n 's#.*<title>\([^<]*\)</title>.*#\1#p' "$file" | head -n1)
+            printf '<item><title>%s</title><link>%s/%s</link><guid isPermaLink="false">%s/%s#%s</guid><pubDate>%s</pubDate></item>\n' \
+              "${title:-/$loc}" "$baseurl" "$loc" "$baseurl" "$loc" "$modified" \
+              "$(date -u -d "$modified" '+%a, %d %b %Y 00:00:00 +0000')"
+          done < <(sed 's#</url>#</url>\n#g' sitemap.xml |
+                   sed -n "s#^.*<loc>${baseurl}/\([^<]*\)</loc><lastmod>\([^<]*\)</lastmod>.*#\1|\2#p" |
+                   sort -s -t'|' -k2,2r)
+          echo '</channel></rss>'
+        } > rss.xml
+
     - name: Generate aux files
       if: ${{ steps.check.outputs.run == 'true' }}
       shell: bash
