@@ -180,6 +180,12 @@ runs:
           changed["/$rel"]=1
         done < <(git diff --cached --name-only -z --diff-filter=ACMRT HEAD -- '*.html')
 
+        declare -A old_sha=()
+        while read -r sum name; do
+          old_sha["$name"]="$sum"
+        done < <(git show HEAD:sitemap.sha 2>/dev/null || :)
+
+        : > sitemap.sha
         {
           echo "<?xml version='1.0' encoding='utf-8'?>"
           echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
@@ -188,7 +194,13 @@ runs:
             loc=$rel
             [[ "$rel" == index.html || "$rel" == */index.html ]] && loc=${rel%index.html}
             modified=$today
-            [[ -n "${changed["/$rel"]:-}" ]] || modified=${lastmod["/$loc"]:-$today}
+            sum=$(sha256sum "$rel" | cut -d' ' -f1)
+            printf '%s  %s\n' "$sum" "$rel" >> sitemap.sha
+            if [[ -n "${old_sha["$rel"]:-}" ]]; then
+              [[ "${old_sha["$rel"]}" == "$sum" ]] && modified=${lastmod["/$loc"]:-$today}
+            elif [[ -z "${changed["/$rel"]:-}" ]]; then
+              modified=${lastmod["/$loc"]:-$today}
+            fi
             printf '<url><loc>%s/%s</loc><lastmod>%s</lastmod></url>\n' \
               "$baseurl" "$loc" "$modified"
           done < <(git ls-files -z --cached -- '*.html' | sort -z)

@@ -241,6 +241,14 @@ runs:
                    sed -n "s#^.*<loc>${baseurl}/\([^<]*\)</loc><lastmod>\([^<]*\)</lastmod>.*#\1|\2#p")
         fi
 
+        declare -A old_sha=()
+        if [[ -f "$site_old/sitemap.sha" ]]; then
+          while read -r sum name; do
+            old_sha["$name"]="$sum"
+          done < "$site_old/sitemap.sha"
+        fi
+
+        : > "$site/sitemap.sha"
         {
           echo "<?xml version='1.0' encoding='utf-8'?>"
           echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
@@ -250,7 +258,11 @@ runs:
             loc=$rel
             [[ "$rel" == index.html || "$rel" == */index.html ]] && loc=${rel%index.html}
             modified=$today
-            if cmp -s "$site_old/$rel" "$file"; then
+            sum=$(sha256sum "$file" | cut -d' ' -f1)
+            printf '%s  %s\n' "$sum" "$rel" >> "$site/sitemap.sha"
+            if [[ -n "${old_sha["$rel"]:-}" ]]; then
+              [[ "${old_sha["$rel"]}" == "$sum" ]] && modified=${lastmod["/$loc"]:-$today}
+            elif cmp -s "$site_old/$rel" "$file"; then
               modified=${lastmod["/$loc"]:-$today}
             fi
             printf '<url><loc>%s/%s</loc><lastmod>%s</lastmod></url>\n' \

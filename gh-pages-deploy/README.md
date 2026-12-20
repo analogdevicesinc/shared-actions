@@ -8,7 +8,7 @@ GH Pages deploy
 
 Extenstion to `git add . ; git push origin HEAD:gh-pages`:
 
-- Generates `sitemap.xml`, `tags.json` and `.nojekyll`.
+- Generates `sitemap.xml`, `sitemap.sha`, `tags.json` and `.nojekyll`.
 - Merges the new docs into the previously published site for tags and prs
   deploy.
 - Clean-up stale pull request deploys.
