@@ -131,7 +131,7 @@ runs:
           if [[ -f github-pages.zip ]]; then
             unzip -o github-pages.zip artifact.tar
             tar -xf artifact.tar -C "$_site"
-            cp -af "$_site/." "$_site_old/"
+            cp -f "$_site/sitemap.xml" "$_site/sitemap.sha" "$_site_old/" 2>/dev/null || :
             rm -f artifact.tar
           fi
           cd -
@@ -248,6 +248,9 @@ runs:
         declare -A old_sha=()
         if [[ "$archive" == "true" ]]; then
           prev_xml=$(cat "$site_old/sitemap.xml" 2>/dev/null || :)
+          while read -r sum name; do
+            old_sha["$name"]="$sum"
+          done < <(cat "$site_old/sitemap.sha" 2>/dev/null || :)
         elif [[ "$private" != "true" ]]; then
           prev_xml=$(curl -fsSL "$baseurl/sitemap.xml" || :)
           while read -r sum name; do
@@ -274,11 +277,7 @@ runs:
             modified=$today
             sum=$(sha256sum "$file" | cut -d' ' -f1)
             printf '%s  %s\n' "$sum" "$rel" >> "$site/sitemap.sha"
-            if [[ "$archive" == "true" ]]; then
-              cmp -s "$site_old/$rel" "$file" && modified=${lastmod["/$loc"]:-$today}
-            else
-              [[ "${old_sha["$rel"]:-}" == "$sum" ]] && modified=${lastmod["/$loc"]:-$today}
-            fi
+            [[ "${old_sha["$rel"]:-}" == "$sum" ]] && modified=${lastmod["/$loc"]:-$today}
             printf '<url><loc>%s/%s</loc><lastmod>%s</lastmod></url>\n' \
               "$baseurl" "$loc" "$modified"
           done < <(find "$site" -type f -name '*.html' -print0 | sort -z)

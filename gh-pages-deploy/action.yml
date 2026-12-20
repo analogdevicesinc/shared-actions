@@ -172,11 +172,6 @@ runs:
                  sed 's#</url>#</url>\n#g' |
                  sed -n "s#^.*<loc>${baseurl}/\([^<]*\)</loc><lastmod>\([^<]*\)</lastmod>.*#\1|\2#p")
 
-        declare -A changed=()
-        while IFS= read -r -d '' rel; do
-          changed["/$rel"]=1
-        done < <(git diff --cached --name-only -z --diff-filter=ACMRT HEAD -- '*.html')
-
         declare -A old_sha=()
         while read -r sum name; do
           old_sha["$name"]="$sum"
@@ -193,11 +188,7 @@ runs:
             modified=$today
             sum=$(sha256sum "$rel" | cut -d' ' -f1)
             printf '%s  %s\n' "$sum" "$rel" >> sitemap.sha
-            if [[ -n "${old_sha["$rel"]:-}" ]]; then
-              [[ "${old_sha["$rel"]}" == "$sum" ]] && modified=${lastmod["/$loc"]:-$today}
-            elif [[ -z "${changed["/$rel"]:-}" ]]; then
-              modified=${lastmod["/$loc"]:-$today}
-            fi
+            [[ "${old_sha["$rel"]:-}" == "$sum" ]] && modified=${lastmod["/$loc"]:-$today}
             printf '<url><loc>%s/%s</loc><lastmod>%s</lastmod></url>\n' \
               "$baseurl" "$loc" "$modified"
           done < <(git ls-files -z --cached -- '*.html' | sort -z)
