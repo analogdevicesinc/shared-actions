@@ -157,11 +157,9 @@ runs:
 
         # Don't index some
         skip() {
-          case "$1" in
-            pull/*|*/pull/*) return 0 ;;
-            genindex.html|search.html|_toctree.html) return 0 ;;
-            */genindex.html|*/search.html|*/_toctree.html) return 0 ;;
-          esac
+          case "$1" in pull/*|*/pull/*) return 0 ;; esac
+          local n=${1%/index.html}; n=${n%.html}
+          case "${n##*/}" in genindex|search|_toctree) return 0 ;; esac
           return 1
         }
 
