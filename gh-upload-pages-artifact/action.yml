@@ -12,6 +12,9 @@ inputs:
   tag:
     description: "Tag value"
     default: ""
+  archive:
+    description: "Archive and restore deploys"
+    default: true
   token:
     description: "GitHub Token"
     default: ${{ github.token }}
@@ -55,10 +58,13 @@ runs:
     - name: Sanity
       if: ${{ steps.check.outputs.run == 'true' }}
       shell: bash
+      env:
+        archive: ${{ inputs.archive }}
       run: |
         # Sanity
         command -v zip || { echo "::error:: 'zip' is required"; exit 1; }
         command -v tar || { echo "::error:: 'tar' is required"; exit 1; }
+        [[ "$archive" == "true" ]] || exit 0
         command -v git-lfs || { echo "::error:: 'git-lfs' is required"; exit 1; }
 
     - name: Acquire deploy lock
@@ -103,10 +109,16 @@ runs:
       id: download
       if: ${{ steps.lock.outputs.acquired == 'true' }}
       shell: bash
+      env:
+        archive: ${{ inputs.archive }}
       run: |
         # Download github-pages artifact
         [[ "${{ runner.debug }}" == "1" ]] && set -x
         _site=$(mktemp -d -t gh-pages.XXX)
+        if [[ "$archive" != "true" ]]; then
+          echo "site=$_site" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         _site_old="$_site.old"
         mkdir -p "$_site_old"
         _worktree=$(mktemp -d -t gh-pages-archive.XXX)
@@ -214,6 +226,8 @@ runs:
       if: ${{ steps.lock.outputs.acquired == 'true' }}
       shell: bash
       env:
+        private: ${{ github.event.repository.private }}
+        archive: ${{ inputs.archive }}
         site: ${{ steps.download.outputs.site }}
         site_old: ${{ steps.download.outputs.site_old }}
       run: |
@@ -234,19 +248,22 @@ runs:
         }
 
         declare -A lastmod=()
-        if [[ -f "$site_old/sitemap.xml" ]]; then
-          while IFS='|' read -r loc modified; do
-            lastmod["/$loc"]="$modified"
-          done < <(sed 's#</url>#</url>\n#g' "$site_old/sitemap.xml" |
-                   sed -n "s#^.*<loc>${baseurl}/\([^<]*\)</loc><lastmod>\([^<]*\)</lastmod>.*#\1|\2#p")
-        fi
-
         declare -A old_sha=()
-        if [[ -f "$site_old/sitemap.sha" ]]; then
+        if [[ "$archive" == "true" ]]; then
+          prev_xml=$(cat "$site_old/sitemap.xml" 2>/dev/null || :)
+        elif [[ "$private" != "true" ]]; then
+          prev_xml=$(curl -fsSL "$baseurl/sitemap.xml" || :)
           while read -r sum name; do
             old_sha["$name"]="$sum"
-          done < "$site_old/sitemap.sha"
+          done < <(curl -fsSL "$baseurl/sitemap.sha" || :)
+        else
+          echo "::warning ::Repository docs is private, cannot fetch deployed state."
         fi
+        while IFS='|' read -r loc modified; do
+          lastmod["/$loc"]="$modified"
+        done < <(echo "$prev_xml" |
+                 sed 's#</url>#</url>\n#g' |
+                 sed -n "s#^.*<loc>${baseurl}/\([^<]*\)</loc><lastmod>\([^<]*\)</lastmod>.*#\1|\2#p")
 
         : > "$site/sitemap.sha"
         {
@@ -260,10 +277,10 @@ runs:
             modified=$today
             sum=$(sha256sum "$file" | cut -d' ' -f1)
             printf '%s  %s\n' "$sum" "$rel" >> "$site/sitemap.sha"
-            if [[ -n "${old_sha["$rel"]:-}" ]]; then
-              [[ "${old_sha["$rel"]}" == "$sum" ]] && modified=${lastmod["/$loc"]:-$today}
-            elif cmp -s "$site_old/$rel" "$file"; then
-              modified=${lastmod["/$loc"]:-$today}
+            if [[ "$archive" == "true" ]]; then
+              cmp -s "$site_old/$rel" "$file" && modified=${lastmod["/$loc"]:-$today}
+            else
+              [[ "${old_sha["$rel"]:-}" == "$sum" ]] && modified=${lastmod["/$loc"]:-$today}
             fi
             printf '<url><loc>%s/%s</loc><lastmod>%s</lastmod></url>\n' \
               "$baseurl" "$loc" "$modified"
@@ -300,10 +317,19 @@ runs:
       env:
         site: ${{ steps.download.outputs.site }}
         worktree: ${{ steps.download.outputs.worktree }}
+        archive: ${{ inputs.archive }}
       run: |
         # Pack artifact
         [[ "${{ runner.debug }}" == "1" ]] && set -x
         rm -f github-pages
+        if [[ "$archive" != "true" ]]; then
+          _tmp=$(mktemp -d)
+          tar -cf "$_tmp/artifact.tar" -C "$site" .
+          (cd "$_tmp" && zip github-pages.zip artifact.tar)
+          mv "$_tmp/github-pages.zip" github-pages
+          rm -rf "$_tmp"
+          exit 0
+        fi
         tar -cf "$worktree/artifact.tar" -C "$site" .
 
         pushd "$worktree"

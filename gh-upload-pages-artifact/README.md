@@ -81,3 +81,8 @@ Please, be cautious when combining with `inputs.tag`, e.g., `path: dev`,
 and `dev/v1.0` ("stable dev"). The path input can be helpful when your
 repository has multiple 'packages', or you just want to publish a development
 version from a branch, without a pull request.
+
+Set `inputs.archive = false` to store and restore the `gh-pages-archive` branch
+under git lfs. On public docs deploy, `sitemap.sha` is used for the lastmod sitemap
+compute; for private repositories deployed docs cannot be fetched and this combination
+raises a warning.
