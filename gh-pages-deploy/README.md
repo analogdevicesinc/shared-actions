@@ -8,7 +8,7 @@ GH Pages deploy
 
 Extenstion to `git add . ; git push origin HEAD:gh-pages`:
 
-- Generates `sitemap.xml`, `tags.json` and `.nojekyll`.
+- Generates `sitemap.xml`, `sitemap.sha`, `rss.xml`, `tags.json` and `.nojekyll`.
 - Merges the new docs into the previously published site for tags and prs
   deploy.
 - Clean-up stale pull request deploys.
@@ -16,11 +16,12 @@ Extenstion to `git add . ; git push origin HEAD:gh-pages`:
 Deploy a path to gh-pages.
 Is protected against forks.
 
-On push, adds artifact to root ./, if new_tag is true, add to ./<tag> as well.
+On push, adds artifact to root ./, if tag is not empty, add to ./<tag> as well,
+e.g. `tag: ${{ github.ref_type == 'tag' && github.ref_name || '' }}`.
 On pull_request, adds to ./pull/<id>
 
 Important: if the workflow runs in other branches, filter the branches as in the example below.
-If not, it will write to root and create tags (if new_tag == true) as well!
+If not, it will write to root and create tags (if tag is not empty) as well!
 
 
 Usage:
@@ -46,7 +47,6 @@ jobs:
     steps:
     - uses: analogdevicesinc/doctools/gh-pages-deploy@action
       with:
-        new_tag: ${{ inputs.new_tag }}
         tag: ${{ inputs.tag }}
         name: html
         path: .
@@ -55,7 +55,7 @@ jobs:
 
 The `inputs.path` allow to deploy to a different path (`mkdir -p` behaviour).
 Please, be cautious when combining with `inputs.tag`, e.g., `path: dev`,
-`new_tag: true`,  `tag: v1.0`, will store the doc to `dev/` ("unstable dev")
+`tag: v1.0`, will store the doc to `dev/` ("unstable dev")
 and `dev/v1.0` ("stable dev"). The path input can be helpful when your
 repository has multiple 'packages', or you just want to publish a development
 version from a branch, without a pull request.

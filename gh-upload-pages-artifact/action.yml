@@ -6,12 +6,12 @@ inputs:
   path:
     description: "Built documentation path"
     default: "."
-  new_tag:
-    description: "If is a new tag"
-    default: false
   tag:
     description: "Tag value"
     default: ""
+  archive:
+    description: "Archive and restore deploys"
+    default: true
   token:
     description: "GitHub Token"
     default: ${{ github.token }}
@@ -47,7 +47,7 @@ runs:
 
         if [[ "${{ github.event_name }}" == "pull_request" ]]; then
           echo "doc_tag_path=pull/${{ github.event.number }}" >> "$GITHUB_OUTPUT"
-        elif [[ "${{ inputs.new_tag }}" == "true" ]] && [[ -n "${{ inputs.tag }}" ]]; then
+        elif [[ -n "${{ inputs.tag }}" ]]; then
           echo "doc_tag_path=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
         fi
         echo "doc_path=${base_path}" >> "$GITHUB_OUTPUT"
@@ -55,10 +55,13 @@ runs:
     - name: Sanity
       if: ${{ steps.check.outputs.run == 'true' }}
       shell: bash
+      env:
+        archive: ${{ inputs.archive }}
       run: |
         # Sanity
         command -v zip || { echo "::error:: 'zip' is required"; exit 1; }
         command -v tar || { echo "::error:: 'tar' is required"; exit 1; }
+        [[ "$archive" == "true" ]] || exit 0
         command -v git-lfs || { echo "::error:: 'git-lfs' is required"; exit 1; }
 
     - name: Acquire deploy lock
@@ -99,34 +102,46 @@ runs:
         done
         echo "acquired=true" >> "$GITHUB_OUTPUT"
 
+    - uses: analogdevicesinc/doctools/blank@action
+      if: ${{ steps.lock.outputs.acquired == 'true' && inputs.archive == 'true' }}
+      with:
+        path: ${{ runner.temp }}/gh-pages-archive
+        gh-token: ${{ inputs.token }}
+
     - name: Download github-pages artifact
       id: download
       if: ${{ steps.lock.outputs.acquired == 'true' }}
       shell: bash
+      env:
+        archive: ${{ inputs.archive }}
       run: |
         # Download github-pages artifact
         [[ "${{ runner.debug }}" == "1" ]] && set -x
         _site=$(mktemp -d -t gh-pages.XXX)
+        if [[ "$archive" != "true" ]]; then
+          echo "site=$_site" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         _site_old="$_site.old"
         mkdir -p "$_site_old"
-        _worktree=$(mktemp -d -t gh-pages-archive.XXX)
+        _worktree="${{ runner.temp }}/gh-pages-archive"
         {
           echo "site=$_site"
           echo "site_old=$_site_old"
           echo "worktree=$_worktree"
         } >> "$GITHUB_OUTPUT"
+        cd "$_worktree"
+        git lfs install --local
         git fetch origin gh-pages-archive && {
-          git worktree add "$_worktree" origin/gh-pages-archive
-          cd "$_worktree"
+          git checkout FETCH_HEAD
           git lfs pull --include="github-pages.zip"
           if [[ -f github-pages.zip ]]; then
             unzip -o github-pages.zip artifact.tar
             tar -xf artifact.tar -C "$_site"
-            cp -af "$_site/." "$_site_old/"
+            cp -f "$_site/sitemap.xml" "$_site/sitemap.sha" "$_site_old/" 2>/dev/null || :
             rm -f artifact.tar
           fi
-          cd -
-        } || git worktree add --orphan -b gh-pages-archive "$_worktree"
+        } || git checkout --orphan gh-pages-archive
 
     - name: Merge built docs into site
       if: ${{ steps.lock.outputs.acquired == 'true' }}
@@ -145,7 +160,7 @@ runs:
           rm -rf "$site/$doc_tag_path"
           mkdir -p "$site/$doc_tag_path"
           cp -af "$doc_path/." "$site/$doc_tag_path/"
-        elif [[ "${{ inputs.new_tag }}" == "true" && -n "${{ inputs.tag }}" ]]; then
+        elif [[ -n "${{ inputs.tag }}" ]]; then
           pushd "$site"
           roots=$(find . -mindepth 2 -type f -name objects.inv -exec dirname {} \; | cut -d/ -f2 | sort -u)
           for entry in * .[^.]* ..?*; do
@@ -214,6 +229,8 @@ runs:
       if: ${{ steps.lock.outputs.acquired == 'true' }}
       shell: bash
       env:
+        private: ${{ github.event.repository.private }}
+        archive: ${{ inputs.archive }}
         site: ${{ steps.download.outputs.site }}
         site_old: ${{ steps.download.outputs.site_old }}
       run: |
@@ -225,22 +242,34 @@ runs:
 
         # Don't index some
         skip() {
-          case "$1" in
-            pull/*|*/pull/*) return 0 ;;
-            genindex.html|search.html|_toctree.html) return 0 ;;
-            */genindex.html|*/search.html|*/_toctree.html) return 0 ;;
-          esac
+          case "$1" in pull/*|*/pull/*) return 0 ;; esac
+          local n=${1%/index.html}; n=${n%.html}
+          case "${n##*/}" in genindex|search|_toctree) return 0 ;; esac
           return 1
         }
 
         declare -A lastmod=()
-        if [[ -f "$site_old/sitemap.xml" ]]; then
-          while IFS='|' read -r loc modified; do
-            lastmod["/$loc"]="$modified"
-          done < <(sed 's#</url>#</url>\n#g' "$site_old/sitemap.xml" |
-                   sed -n "s#^.*<loc>${baseurl}/\([^<]*\)</loc><lastmod>\([^<]*\)</lastmod>.*#\1|\2#p")
+        declare -A old_sha=()
+        if [[ "$archive" == "true" ]]; then
+          prev_xml=$(cat "$site_old/sitemap.xml" 2>/dev/null || :)
+          while read -r sum name; do
+            old_sha["$name"]="$sum"
+          done < <(cat "$site_old/sitemap.sha" 2>/dev/null || :)
+        elif [[ "$private" != "true" ]]; then
+          prev_xml=$(curl -fsSL "$baseurl/sitemap.xml" || :)
+          while read -r sum name; do
+            old_sha["$name"]="$sum"
+          done < <(curl -fsSL "$baseurl/sitemap.sha" || :)
+        else
+          echo "::warning ::Repository docs is private, cannot fetch deployed state."
         fi
+        while IFS='|' read -r loc modified; do
+          lastmod["/$loc"]="$modified"
+        done < <(echo "$prev_xml" |
+                 sed 's#</url>#</url>\n#g' |
+                 sed -n "s#^.*<loc>${baseurl}/\([^<]*\)</loc><lastmod>\([^<]*\)</lastmod>.*#\1|\2#p")
 
+        : > "$site/sitemap.sha"
         {
           echo "<?xml version='1.0' encoding='utf-8'?>"
           echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
@@ -250,14 +279,48 @@ runs:
             loc=$rel
             [[ "$rel" == index.html || "$rel" == */index.html ]] && loc=${rel%index.html}
             modified=$today
-            if cmp -s "$site_old/$rel" "$file"; then
-              modified=${lastmod["/$loc"]:-$today}
-            fi
+            sum=$(sha256sum "$file" | cut -d' ' -f1)
+            printf '%s  %s\n' "$sum" "$rel" >> "$site/sitemap.sha"
+            [[ "${old_sha["$rel"]:-}" == "$sum" ]] && modified=${lastmod["/$loc"]:-$today}
             printf '<url><loc>%s/%s</loc><lastmod>%s</lastmod></url>\n' \
               "$baseurl" "$loc" "$modified"
           done < <(find "$site" -type f -name '*.html' -print0 | sort -z)
           echo '</urlset>'
         } > "$site/sitemap.xml"
+
+    - name: Generate rss
+      if: ${{ steps.lock.outputs.acquired == 'true' }}
+      shell: bash
+      env:
+        site: ${{ steps.download.outputs.site }}
+      run: |
+        # Generate rss
+        [[ "${{ runner.debug }}" == "1" ]] && set -x
+        cd "$site"
+        baseurl="https://$(echo ${{ github.repository }} | sed 's#/#.github.io/#')"
+
+        tags=$(find . -mindepth 2 -name objects.inv -printf '%h\n' | cut -c 3-)
+
+        {
+          echo "<?xml version='1.0' encoding='utf-8'?>"
+          echo '<rss version="2.0"><channel>'
+          printf '<title>%s</title><link>%s/</link><description>Recently updated pages</description>\n' \
+            "${{ github.repository }}" "$baseurl"
+          n=0
+          while IFS='|' read -r loc modified; do
+            for r in $tags; do [[ "$loc" == "$r/"* ]] && continue 2; done
+            ((n++ < 50)) || break
+            file=$loc
+            [[ -z "$file" || "$file" == */ ]] && file="${file}index.html"
+            title=$(sed -n 's#.*<title>\([^<]*\)</title>.*#\1#p' "$file" | head -n1)
+            printf '<item><title>%s</title><link>%s/%s</link><guid isPermaLink="false">%s/%s#%s</guid><pubDate>%s</pubDate></item>\n' \
+              "${title:-/$loc}" "$baseurl" "$loc" "$baseurl" "$loc" "$modified" \
+              "$(date -u -d "$modified" '+%a, %d %b %Y 00:00:00 +0000')"
+          done < <(sed 's#</url>#</url>\n#g' sitemap.xml |
+                   sed -n "s#^.*<loc>${baseurl}/\([^<]*\)</loc><lastmod>\([^<]*\)</lastmod>.*#\1|\2#p" |
+                   sort -s -t'|' -k2,2r)
+          echo '</channel></rss>'
+        } > rss.xml
 
     - name: Generate aux files
       if: ${{ steps.lock.outputs.acquired == 'true' }}
@@ -276,7 +339,7 @@ runs:
 
         if [[ "${{ github.event_name }}" == "pull_request" ]]; then
           echo "LAST_DEPLOY=\"./$doc_tag_path\"" > "$site/context.txt"
-        elif [[ "${{ inputs.new_tag }}" == "true" && -n "${{ inputs.tag }}" ]]; then
+        elif [[ -n "${{ inputs.tag }}" ]]; then
           echo "LAST_DEPLOY=\". ./$doc_tag_path\"" > "$site/context.txt"
         else
           echo 'LAST_DEPLOY="."' > "$site/context.txt"
@@ -288,14 +351,22 @@ runs:
       env:
         site: ${{ steps.download.outputs.site }}
         worktree: ${{ steps.download.outputs.worktree }}
+        archive: ${{ inputs.archive }}
       run: |
         # Pack artifact
         [[ "${{ runner.debug }}" == "1" ]] && set -x
         rm -f github-pages
+        if [[ "$archive" != "true" ]]; then
+          _tmp=$(mktemp -d)
+          tar -cf "$_tmp/artifact.tar" -C "$site" .
+          (cd "$_tmp" && zip github-pages.zip artifact.tar)
+          mv "$_tmp/github-pages.zip" github-pages
+          rm -rf "$_tmp"
+          exit 0
+        fi
         tar -cf "$worktree/artifact.tar" -C "$site" .
 
         pushd "$worktree"
-        git lfs install --local
         printf 'github-pages.zip filter=lfs diff=lfs merge=lfs -text\n' > .gitattributes
         git add .gitattributes
         rm -f github-pages.zip
@@ -318,11 +389,10 @@ runs:
         popd
         cp "$worktree/github-pages.zip" github-pages
 
-        git worktree remove "$worktree" --force || :
-        git worktree prune || :
+        rm -rf "$worktree"
 
     - name: Release deploy lock
-      if: ${{ steps.lock.outputs.acquired == 'true' }}
+      if: ${{ always() && steps.lock.outputs.acquired == 'true' }}
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.token }}
